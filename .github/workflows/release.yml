@@ -103,4 +103,4 @@ jobs:
         run: |
           NPM_V=$(npm --version)
           printf '11.5.1\n%s\n' "$NPM_V" | sort -V -C || { echo "::error::npm $NPM_V < 11.5.1 cannot do OIDC trusted publishing"; exit 1; }
-          npm publish release-pack/*.tgz --provenance --access public
+          npm publish ./release-pack/*.tgz --provenance --access public
