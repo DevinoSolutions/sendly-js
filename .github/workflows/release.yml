@@ -12,18 +12,20 @@ on:
 
 permissions:
   contents: read
-  id-token: write # required for npm provenance
 
 jobs:
-  publish:
-    name: Test, build & publish to npm
+  # The gate runs here, in a job with no publish identity; it uploads the
+  # packed tarball that the `publish` job below publishes unchanged.
+  verify:
+    name: Test, build & pack
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: release # create this GitHub Environment; optionally gate with reviewers
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6.0.3
 
-      - uses: pnpm/action-setup@v6.0.8
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
 
       - uses: actions/setup-node@v6.4.0
         with:
@@ -60,10 +62,45 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Pack
+        run: |
+          mkdir -p release-pack
+          npm pack --pack-destination release-pack
+          ls -l release-pack
+
+      - name: Upload the packed tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-pack
+          path: release-pack/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release # create this GitHub Environment; optionally gate with reviewers
+    permissions:
+      contents: read
+      id-token: write # required for npm provenance
+    steps:
+      - uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download the packed tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: release-pack
+          path: release-pack
+
       # OIDC token exchange needs npm >= 11.5.1; fail loud if the Node image
       # ever ships an older bundled npm instead of falling back to tokens.
       - name: Publish to npm (Trusted Publishing / OIDC)
         run: |
           NPM_V=$(npm --version)
           printf '11.5.1\n%s\n' "$NPM_V" | sort -V -C || { echo "::error::npm $NPM_V < 11.5.1 cannot do OIDC trusted publishing"; exit 1; }
-          npm publish --provenance --access public
+          npm publish release-pack/*.tgz --provenance --access public
